@@ -41,7 +41,6 @@ const mouse_event_types = [_]CGEventType{
 extern "c" fn CGMainDisplayID() CGDirectDisplayID;
 extern "c" fn CGDisplayHideCursor(display: CGDirectDisplayID) CGError;
 extern "c" fn CGDisplayShowCursor(display: CGDirectDisplayID) CGError;
-extern "c" fn CGCursorIsVisible() c_int;
 extern "c" fn CGEventSourceSecondsSinceLastEventType(
     state_id: CGEventSourceStateID,
     event_type: CGEventType,
@@ -51,6 +50,11 @@ extern "c" const kCFBooleanTrue: CFBooleanRef;
 
 const MainConnectionFn = *const fn () callconv(.c) c_int;
 const SetConnectionPropertyFn = *const fn (c_int, c_int, CFStringRef, CFTypeRef) callconv(.c) CGError;
+
+const CursorIsVisibleFn = *const fn () callconv(.c) c_int;
+
+const core_graphics_path = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+const sky_light_path = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight";
 
 const BackgroundSymbols = struct {
     main_connection: MainConnectionFn,
@@ -66,6 +70,7 @@ pub const Error = error{
 
 var stop_requested = std.atomic.Value(bool).init(false);
 var reload_requested = std.atomic.Value(bool).init(false);
+var cursor_is_visible: ?CursorIsVisibleFn = null;
 
 fn handleSignal(sig: std.posix.SIG) callconv(.c) void {
     switch (sig) {
@@ -109,14 +114,14 @@ pub fn enableBackgroundCursor() Error!void {
 
 fn resolveBackgroundSymbols() ?BackgroundSymbols {
     if (loadSymbols(
-        "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+        core_graphics_path,
         "CGSMainConnectionID",
         "CGSSetConnectionProperty",
     )) |symbols| {
         return symbols;
     }
     return loadSymbols(
-        "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
+        sky_light_path,
         "SLSMainConnectionID",
         "SLSSetConnectionProperty",
     );
@@ -127,13 +132,25 @@ fn loadSymbols(
     main_conn_symbol: [*:0]const u8,
     set_prop_symbol: [*:0]const u8,
 ) ?BackgroundSymbols {
-    const handle = std.c.dlopen(framework_path, .{ .LAZY = true, .LOCAL = true }) orelse return null;
-    const raw_main_conn = std.c.dlsym(handle, main_conn_symbol) orelse return null;
-    const raw_set_prop = std.c.dlsym(handle, set_prop_symbol) orelse return null;
+    const raw_main_conn = lookupSymbol(framework_path, main_conn_symbol) orelse return null;
+    const raw_set_prop = lookupSymbol(framework_path, set_prop_symbol) orelse return null;
     return .{
         .main_connection = @ptrCast(@alignCast(raw_main_conn)),
         .set_property = @ptrCast(@alignCast(raw_set_prop)),
     };
+}
+
+fn lookupSymbol(framework_path: [*:0]const u8, symbol: [*:0]const u8) ?*anyopaque {
+    const handle = std.c.dlopen(framework_path, .{ .LAZY = true, .LOCAL = true }) orelse return null;
+    return std.c.dlsym(handle, symbol);
+}
+
+// CGCursorIsVisible is deprecated without a replacement, so a missing symbol must not stop the launch.
+pub fn resolveCursorVisibility() bool {
+    const raw_is_visible = lookupSymbol(core_graphics_path, "CGCursorIsVisible") orelse
+        lookupSymbol(sky_light_path, "SLCursorIsVisible") orelse return false;
+    cursor_is_visible = @ptrCast(@alignCast(raw_is_visible));
+    return true;
 }
 
 pub fn hideCursor() Error!void {
@@ -149,7 +166,8 @@ pub fn showCursor() Error!void {
 }
 
 pub fn cursorVisible() bool {
-    return CGCursorIsVisible() != 0;
+    const is_visible = cursor_is_visible orelse return false;
+    return is_visible() != 0;
 }
 
 pub fn mouseIdleNs() u64 {
