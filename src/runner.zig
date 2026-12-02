@@ -16,7 +16,7 @@ pub fn run(initial_settings: config.Settings, platform: anytype) !void {
             }
         }
         const idle_ns = platform.mouseIdleNs();
-        const step = machine.advance(idle_ns, settings);
+        const step = machine.advance(idle_ns, platform.cursorVisible(), settings);
         switch (step.action) {
             .none => {},
             .hide => {
@@ -26,6 +26,7 @@ pub fn run(initial_settings: config.Settings, platform: anytype) !void {
                 };
                 try platform.onTransition(.hidden);
             },
+            .rehide => try platform.hideCursor(),
             .show => {
                 platform.showCursor() catch |err| {
                     machine.state = .hidden;

@@ -41,6 +41,7 @@ const mouse_event_types = [_]CGEventType{
 extern "c" fn CGMainDisplayID() CGDirectDisplayID;
 extern "c" fn CGDisplayHideCursor(display: CGDirectDisplayID) CGError;
 extern "c" fn CGDisplayShowCursor(display: CGDirectDisplayID) CGError;
+extern "c" fn CGCursorIsVisible() c_int;
 extern "c" fn CGEventSourceSecondsSinceLastEventType(
     state_id: CGEventSourceStateID,
     event_type: CGEventType,
@@ -145,6 +146,10 @@ pub fn showCursor() Error!void {
     if (CGDisplayShowCursor(CGMainDisplayID()) != 0) {
         return error.ShowCursorFailed;
     }
+}
+
+pub fn cursorVisible() bool {
+    return CGCursorIsVisible() != 0;
 }
 
 pub fn mouseIdleNs() u64 {

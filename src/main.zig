@@ -41,6 +41,11 @@ const MacOsPlatform = struct {
         return macos.mouseIdleNs();
     }
 
+    pub fn cursorVisible(self: *const MacOsPlatform) bool {
+        _ = self;
+        return macos.cursorVisible();
+    }
+
     pub fn hideCursor(self: *const MacOsPlatform) !void {
         _ = self;
         try macos.hideCursor();
