@@ -19,6 +19,8 @@ const FakePlatform = struct {
     reload_at_step: ?usize = null,
     reloaded_settings: ?config.Settings = null,
     reload_consumed: bool = false,
+    cursor_visible: bool = true,
+    reshow_at_reading: ?usize = null,
 
     pub fn shouldStop(self: *FakePlatform) bool {
         return self.reading_index >= self.idle_readings.len;
@@ -39,18 +41,27 @@ const FakePlatform = struct {
     }
 
     pub fn mouseIdleNs(self: *FakePlatform) u64 {
+        if (self.reshow_at_reading == self.reading_index) {
+            self.cursor_visible = true;
+        }
         const value = self.idle_readings[self.reading_index];
         self.reading_index += 1;
         return value;
     }
 
+    pub fn cursorVisible(self: *FakePlatform) bool {
+        return self.cursor_visible;
+    }
+
     pub fn hideCursor(self: *FakePlatform) !void {
+        self.cursor_visible = false;
         self.hide_count += 1;
         self.events[self.event_count] = .hide;
         self.event_count += 1;
     }
 
     pub fn showCursor(self: *FakePlatform) !void {
+        self.cursor_visible = true;
         self.show_count += 1;
         self.events[self.event_count] = .show;
         self.event_count += 1;
@@ -205,6 +216,26 @@ test "stopping while hidden restores cursor and stopping while visible does not"
     try runner.run(settings, &visible_platform);
     try std.testing.expectEqual(@as(usize, 0), visible_platform.show_count);
     try std.testing.expectEqual(@as(usize, 0), visible_platform.hide_count);
+}
+
+test "cursor shown by another app while idle is hidden again and still restored once on stop" {
+    var platform: FakePlatform = .{
+        .idle_readings = &.{
+            3_000 * std.time.ns_per_ms,
+            3_500 * std.time.ns_per_ms,
+            4_000 * std.time.ns_per_ms,
+        },
+        .reshow_at_reading = 1,
+    };
+    const settings: config.Settings = .{
+        .timeout_ns = 3_000 * std.time.ns_per_ms,
+        .poll_interval_ns = 25 * std.time.ns_per_ms,
+    };
+
+    try runner.run(settings, &platform);
+
+    try std.testing.expectEqualSlices(Event, &.{ .hide, .hide, .show }, platform.recordedEvents());
+    try std.testing.expectEqualSlices(nap.State, &.{ .hidden, .visible }, platform.recordedTransitions());
 }
 
 test "transition notifications emit only when cursor state changes" {
